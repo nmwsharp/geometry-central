@@ -768,6 +768,9 @@ TraceGeodesicResult traceGeodesic(IntrinsicGeometryInterface& geom, Face startFa
          << endl;
   }
 
+  // Only the part of the displacement that sums to 0 moves the point
+  traceBaryVec -= Vector3::constant(sum(traceBaryVec) / 3);
+
   // Early-out if zero
   if (traceBaryVec.norm2() == 0) {
     geom.unrequireVertexAngleSums();
@@ -786,7 +789,6 @@ TraceGeodesicResult traceGeodesic(IntrinsicGeometryInterface& geom, Face startFa
 
   // Make sure the input is sane
   startBary = projectInsideTriangle(startBary);
-  traceBaryVec -= Vector3::constant(sum(traceBaryVec) / 3);
 
   // Construct the cartesian equivalent
   std::array<Vector2, 3> vertexCoords = vertexCoordinatesInTriangle(geom, startFace);
