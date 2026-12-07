@@ -1686,6 +1686,9 @@ Face IntegerCoordinatesIntrinsicTriangulation::removeInsertedVertex(Vertex v) {
 
 Vertex IntegerCoordinatesIntrinsicTriangulation::moveVertex(Vertex v, Vector2 vec) {
 
+  // Nothing to do for a zero vector (the trace would end at v itself)
+  if (vec.norm2() == 0.) return v;
+
   // Find the insertion location
   TraceOptions options;
   SurfacePoint startP(v);
