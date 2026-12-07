@@ -27,6 +27,22 @@ std::array<T, 3> rotate(const std::array<T, 3>& data) {
 
 inline Vector3 rotate(const Vector3& v) { return {v.y, v.z, v.x}; }
 
+// Returns the point on the input edge at time tCurve along one of its curves. If the input edge passes through
+// inserted vertices, a curve covers only part of it, so tCurve is converted to a time along the whole edge.
+SurfacePoint pointOnInputEdge(const IntegerCoordinatesIntrinsicTriangulation& tri, const NormalCoordinatesCurve& curve,
+                              double tCurve) {
+  Edge inputEdge = tri.identifyInputEdge(curve).edge();
+  // Curve endpoints as in generateFullSingleGeodesicGeometry
+  Halfedge heFirst = curve.crossings.front().second;
+  Halfedge heLast = curve.crossings.back().second;
+  Vertex vSrc = heFirst.next().next().vertex();
+  Vertex vDst = heLast.twin().next().next().vertex();
+  double tSrc = tri.vertexLocations[vSrc].inEdge(inputEdge).tEdge;
+  double tDst = tri.vertexLocations[vDst].inEdge(inputEdge).tEdge;
+  // Convert tCurve to a time along the input edge by interpolating between the curve's endpoints
+  return SurfacePoint(inputEdge, (1. - tCurve) * tSrc + tCurve * tDst);
+}
+
 } // namespace
 
 IntegerCoordinatesIntrinsicTriangulation::IntegerCoordinatesIntrinsicTriangulation(
@@ -767,9 +783,9 @@ IntegerCoordinatesIntrinsicTriangulation::computeFaceSplitData(Face f, Vector3 b
       } else {
         // intermediate crossing
         double tInput = transverseCrossingTimes[heIndex(he)][pos - 1];
-        Halfedge heInput = identifyInputEdge(curves[heIndex(he)][pos - 1]);
+        const auto& curve = curves[heIndex(he)][pos - 1];
         double tIntrinsic = boundaryCrossings[heIndex(he)][pos - 1];
-        return {heBary(he, tIntrinsic), SurfacePoint(heInput, tInput)};
+        return {heBary(he, tIntrinsic), pointOnInputEdge(*this, curve, tInput)};
       }
     };
 
@@ -1090,8 +1106,9 @@ std::pair<SurfacePoint, size_t> IntegerCoordinatesIntrinsicTriangulation::comput
       segmentTail = vertexLocations[he.tailVertex()];
       tSegmentTail = 0;
     } else {
-      Halfedge tailHedge = identifyInputEdge(curves[crossingSegment - 1]);
-      segmentTail = SurfacePoint(tailHedge, transverseCrossingTimes[crossingSegment - 1]);
+      const auto& curve = curves[crossingSegment - 1];
+      double tInput = transverseCrossingTimes[crossingSegment - 1];
+      segmentTail = pointOnInputEdge(*this, curve, tInput);
       tSegmentTail = heCrossingTimes[crossingSegment - 1];
     }
 
@@ -1099,8 +1116,9 @@ std::pair<SurfacePoint, size_t> IntegerCoordinatesIntrinsicTriangulation::comput
       segmentTip = vertexLocations[he.tipVertex()];
       tSegmentTip = 1;
     } else {
-      Halfedge tipHedge = identifyInputEdge(curves[crossingSegment]);
-      segmentTip = SurfacePoint(tipHedge, transverseCrossingTimes[crossingSegment]);
+      const auto& curve = curves[crossingSegment];
+      double tInput = transverseCrossingTimes[crossingSegment];
+      segmentTip = pointOnInputEdge(*this, curve, tInput);
       tSegmentTip = heCrossingTimes[crossingSegment];
     }
 
