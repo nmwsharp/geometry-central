@@ -1965,6 +1965,19 @@ Halfedge IntegerCoordinatesIntrinsicTriangulation::identifyInputEdge(const Norma
     GC_SAFETY_ASSERT(p >= 0, "crossing must have nonnegative index");
 
     SurfacePoint src = vertexLocations[he.next().next().vertex()];
+
+    if (src.type == SurfacePointType::Edge) {
+      // The curve starts at an inserted vertex on an input edge, so it is a piece of that edge
+      Edge inputEdge = src.edge;
+      Halfedge heLast = path.crossings.back().second;
+      Vertex vDst = heLast.twin().next().next().vertex();
+      SurfacePoint dst = vertexLocations[vDst];
+      double tSrc = src.tEdge;
+      double tDst = dst.inEdge(inputEdge).tEdge;
+      // inputEdge.halfedge() points towards increasing tEdge, i.e. from src to dst if tDst > tSrc
+      return tDst > tSrc ? inputEdge.halfedge() : inputEdge.halfedge().twin();
+    }
+
     GC_SAFETY_ASSERT(src.type == SurfacePointType::Vertex, "edge must start at vertex");
     Vertex inputSrc = src.vertex;
 
