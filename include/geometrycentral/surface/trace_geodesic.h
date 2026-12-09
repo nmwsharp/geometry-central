@@ -52,5 +52,10 @@ TraceGeodesicResult traceGeodesic(IntrinsicGeometryInterface& geom, Face startFa
 // Return value indicates success. If true, the resulting ends in the 1-ring of targetVertex as expected.
 bool trimTraceResult(TraceGeodesicResult& traceResult, Vertex targetVertex);
 
+// If a trace ends in a face, but within eps of one of its edges (as a barycentric coordinate), move the end point onto
+// the closest such edge. Also updates the last path point and expresses endingDir in the edge's tangent space.
+// Return value indicates whether the end point was moved.
+bool snapEndToEdgeIfClose(IntrinsicGeometryInterface& geom, TraceGeodesicResult& traceResult, double eps);
+
 } // namespace surface
 } // namespace geometrycentral

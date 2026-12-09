@@ -271,14 +271,21 @@ Vertex IntrinsicTriangulation::insertCircumcenter(Face f) {
     options.barrierEdges = &markedEdges;
   }
   TraceGeodesicResult intrinsicTraceResult = traceGeodesic(*this, f, barycenter, vecToCircumcenter, options);
-  // intrinsicTracer->snapEndToEdgeIfClose(intrinsicCrumbs); TODO
+  // A circumcenter on an edge may come back as a face point next to it
+  const double onEdgeEPS = 1e-6;
+  snapEndToEdgeIfClose(*this, intrinsicTraceResult, onEdgeEPS);
   // SurfacePoint newPositionOnIntrinsic = intrinsicTraceResult.endPoint.inSomeFace();
   SurfacePoint newPositionOnIntrinsic = intrinsicTraceResult.endPoint;
 
-  // If the circumcenter is blocked by an edge, insert the midpoint of that edge instead
-  // (which happens to be just want is needed for Chew's 2nd algo).
+  // If the circumcenter is on or blocked by a fixed edge, split that edge at its midpoint instead (as in Chew's 2nd
+  // algorithm).
   if (newPositionOnIntrinsic.type == SurfacePointType::Edge) {
-    newPositionOnIntrinsic.tEdge = 0.5;
+    if (isFixed(newPositionOnIntrinsic.edge)) {
+      newPositionOnIntrinsic.tEdge = 0.5;
+    } else if (newPositionOnIntrinsic.tEdge < onEdgeEPS || newPositionOnIntrinsic.tEdge > 1. - onEdgeEPS) {
+      return Vertex(); // coincides with an existing vertex
+    }
+    // otherwise, split the edge at the circumcenter
   }
 
   // === Phase 3: Add the new vertex
@@ -542,6 +549,9 @@ void IntrinsicTriangulation::delaunayRefine(const std::function<bool(Face)>& sho
 
   // Register a callback, which will be invoked to delete previously-inserted vertices whenever refinment splits an edge
   auto deleteNearbyVertices = [&](Edge e, Halfedge he1, Halfedge he2) {
+    // Chew's 2nd algorithm only does this when a segment (fixed edge) is split
+    if (!isFixed(he1.edge())) return;
+
     // radius of the diametral ball
     double ballRad = std::max(edgeLengths[he1.edge()], edgeLengths[he2.edge()]);
     Vertex newV = he1.vertex();
