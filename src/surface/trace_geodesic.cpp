@@ -876,5 +876,39 @@ bool trimTraceResult(TraceGeodesicResult& traceResult, Vertex targetVertex) {
 }
 
 
+bool snapEndToEdgeIfClose(IntrinsicGeometryInterface& geom, TraceGeodesicResult& traceResult, double eps) {
+  SurfacePoint& endPoint = traceResult.endPoint;
+  if (endPoint.type != SurfacePointType::Face) return false;
+
+  // Find the halfedge closest to the end point. In coordinates relative to a halfedge, x and y belong to its tail and
+  // tip, and z to the opposite vertex, so z is the distance to the halfedge.
+  Halfedge closestHe;
+  Vector3 closestBary;
+  for (Halfedge he : endPoint.face.adjacentHalfedges()) {
+    Vector3 bary = permuteBarycentricFromCanonical(endPoint.faceCoords, he);
+    if (bary.z < eps && (closestHe == Halfedge() || bary.z < closestBary.z)) {
+      closestHe = he;
+      closestBary = bary;
+    }
+  }
+  if (closestHe == Halfedge()) return false;
+
+  // Express endingDir relative to the halfedge, then in the tangent space of the edge
+  geom.requireHalfedgeVectorsInFace();
+  Vector2 heDirInFace = unit(geom.halfedgeVectorsInFace[closestHe]);
+  geom.unrequireHalfedgeVectorsInFace();
+  Vector2 endingDirInHe = traceResult.endingDir / heDirInFace;
+  traceResult.endingDir = convertVecToEdge(closestHe, endingDirInHe);
+
+  // Drop the coordinate of the opposite vertex and renormalize, giving the position from tail (0) to tip (1)
+  double tHalfedge = closestBary.y / (closestBary.x + closestBary.y);
+  endPoint = SurfacePoint(closestHe, tHalfedge);
+  if (traceResult.hasPath && !traceResult.pathPoints.empty()) {
+    traceResult.pathPoints.back() = endPoint;
+  }
+  return true;
+}
+
+
 } // namespace surface
 } // namespace geometrycentral
