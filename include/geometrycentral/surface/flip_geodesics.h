@@ -60,6 +60,8 @@ public:
 
   // Helpers to access the path in a more convenient format
   size_t size();
+	bool hasAnyEdges();
+	SegmentID getLastHalfedgeID();
   std::vector<Halfedge> getHalfedgeList();
 };
 
@@ -248,6 +250,8 @@ public:
   void updatePathAfterEdgeSplit(Halfedge origHe, Halfedge newHeFront);
   void processSingleEdgeLoop(FlipPathSegment& pathSegment, SegmentAngleType angleType);
   void purgeStaleQueueEntries(); // stop too many stale entries from accumulating
+	void shortenWhilePossible(size_t &nIterations, size_t maxIterations, double maxRelativeLengthDecrease, double initLength);
+	bool removeUnsolvableSegments(size_t &nIterations, size_t maxIterations, double maxRelativeLengthDecrease, double initLength);
 };
 
 } // namespace surface

@@ -1,8 +1,11 @@
 #include "geometrycentral/surface/flip_geodesics.h"
 
+#include "geometrycentral/surface/halfedge_element_types.h"
 #include "geometrycentral/surface/mesh_graph_algorithms.h"
 
+#include "geometrycentral/utilities/utilities.h"
 #include "happly.h"
+#include <Eigen/src/Core/arch/Default/Half.h>
 
 namespace geometrycentral {
 namespace surface {
@@ -184,8 +187,11 @@ void FlipEdgePath::replacePathSegment(SegmentID nextID, SegmentAngleType angleTy
 
 size_t FlipEdgePath::size() { return pathHeInfo.size(); }
 
-std::vector<Halfedge> FlipEdgePath::getHalfedgeList() {
+bool FlipEdgePath::hasAnyEdges() {
+	return pathHeInfo.size() != 0;
+}
 
+SegmentID FlipEdgePath::getLastHalfedgeID() {
   // Find the last halfedge with `next` == INVALID_IND, if one exists
   SegmentID lastID;
   for (auto it : pathHeInfo) {
@@ -201,6 +207,12 @@ std::vector<Halfedge> FlipEdgePath::getHalfedgeList() {
       break;
     }
   }
+	return lastID;
+}
+
+std::vector<Halfedge> FlipEdgePath::getHalfedgeList() {
+
+	SegmentID lastID = getLastHalfedgeID();
 
   // Walk backwards along path to reconstruct
   std::vector<Halfedge> result;
@@ -775,7 +787,7 @@ void FlipEdgeNetwork::locallyShortenAt(FlipPathSegment& pathSegment, SegmentAngl
   nShortenIters++;
 
   // Special case for loop consisting of a single self-edge
-  if (prevID == nextID) {
+  if (prevID == nextID ){//|| prevVert == nextVert) {
     processSingleEdgeLoop(pathSegment, angleType);
     return;
   }
@@ -934,16 +946,7 @@ void FlipEdgeNetwork::processSingleEdgeLoop(FlipPathSegment& pathSegment, Segmen
   }
 }
 
-void FlipEdgeNetwork::iterativeShorten(size_t maxIterations, double maxRelativeLengthDecrease) {
-
-  bool checkLength = maxRelativeLengthDecrease != 0;
-  double initLength = -777;
-  if (checkLength) {
-    initLength = length();
-  }
-
-  size_t nIterations = 0;
-
+void FlipEdgeNetwork::shortenWhilePossible(size_t &nIterations, size_t maxIterations, double maxRelativeLengthDecrease, double initLength) {
   while (!wedgeAngleQueue.empty() && (maxIterations == INVALID_IND || nIterations < maxIterations)) {
 
     // Get the smallest angle
@@ -959,7 +962,7 @@ void FlipEdgeNetwork::iterativeShorten(size_t maxIterations, double maxRelativeL
     }
     double currAngle = minWedgeAngle(pathSegment);
     if (currAngle != minAngle) {
-      continue; // angle has changed
+      continue; // angle has changed &nIterations,
     }
 
     // Make sure the wedge is clear
@@ -983,13 +986,120 @@ void FlipEdgeNetwork::iterativeShorten(size_t maxIterations, double maxRelativeL
     }
 
     // Quit if we pass the length threshold
-    if (checkLength) {
+    if (maxRelativeLengthDecrease != 0) {
       double currLength = length();
       if (currLength < maxRelativeLengthDecrease * initLength) {
         break;
       }
     }
   }
+}
+
+//@return : if we removed any edges
+bool FlipEdgeNetwork::removeUnsolvableSegments(size_t &nIterations, size_t maxIterations, double maxRelativeLengthDecrease, double initLength) {
+	double currentLength = -1;
+	if(maxRelativeLengthDecrease != 0) {
+		currentLength = length();
+	}
+
+	SegmentID UNUSED;
+	SegmentID currID;
+	auto exceededConstraints = [&currentLength, &nIterations, maxRelativeLengthDecrease, maxIterations, initLength]() {
+		bool overIterations = (maxIterations != INVALID_IND && nIterations >= maxIterations);
+		bool overLength = (maxRelativeLengthDecrease != 0 && currentLength < maxRelativeLengthDecrease * initLength);
+		return overIterations || overLength;
+	};
+
+	bool needsFurtherShortening = false;
+  for (auto& epPtr : paths) {
+		// Easy out if we entered with this condition or reached it somewhere along the way
+		if(exceededConstraints()) {
+			break;
+		}
+		if(! epPtr->hasAnyEdges()){
+			continue;
+		}
+
+		SegmentID finalSegmentID = epPtr->getLastHalfedgeID();
+		Halfedge nextHe;
+		std::tie(nextHe, currID, UNUSED) = epPtr->pathHeInfo[finalSegmentID];
+
+		//walk backwards, finding 'out-and-back' loops along the way
+		while(currID != INVALID_IND && ! exceededConstraints()) {
+			//  Using
+			//  prevID -> walkID -> nextID -> nextNextID
+			SegmentID prevID, nextID;
+			Halfedge currHe;
+			std::tie(currHe, prevID, nextID) = epPtr->pathHeInfo[currID];
+
+			if (nextID != INVALID_IND) {
+
+				SegmentID nextNextID;
+				Halfedge nextNextHe;
+				std::tie(nextHe, UNUSED, nextNextID) = epPtr->pathHeInfo[nextID];
+
+				if(nextID != INVALID_IND && currHe == nextHe.twin()) {
+					needsFurtherShortening = true;
+
+
+					// == Remove walkID-nextID edge without replacing with new edges
+
+					//since we are popping a single edge and its twin, we don't have to care about turning order!
+					// I actually have no idea how the stacked representations worked and its possible that this state is harder to maintain than this
+					popOutsideSegment(currHe);
+					popOutsideSegment(nextHe);
+
+					// TODO: dont shorten if marked!!
+
+					epPtr->pathHeInfo.erase(currID);
+					epPtr->pathHeInfo.erase(nextID);
+
+					if(prevID != INVALID_IND) {
+						std::get<2>(epPtr->pathHeInfo[prevID]) = nextNextID;
+					}
+					if(nextNextID != INVALID_IND) {
+						std::get<1>(epPtr->pathHeInfo[nextNextID]) = prevID;
+					}
+					if(prevID != INVALID_IND && nextNextID != INVALID_IND) {
+						// i THINK the next goes here - since the tail vertex is vertex(), and then this would be the midpoint of the wedge
+						addToWedgeAngleQueue({epPtr.get(), nextNextID});
+					}
+
+					if(maxRelativeLengthDecrease != 0) {
+						currentLength -= 2 * tri->edgeLengths[currHe.edge()];
+					}
+
+					nIterations++;
+
+				} //~if adjacent edges are twins
+			} // ~if no next id
+
+			currID = prevID;
+		} // ~Iterate backwards through path
+	} // ~Loop over all paths
+
+	return needsFurtherShortening;
+}
+
+void FlipEdgeNetwork::iterativeShorten(size_t maxIterations, double maxRelativeLengthDecrease) {
+
+  bool checkLength = maxRelativeLengthDecrease != 0;
+  double initLength = -777;
+  if (checkLength) {
+    initLength = length();
+  }
+
+  size_t nIterations = 0;
+
+	shortenWhilePossible(nIterations, maxIterations, maxRelativeLengthDecrease, initLength);
+
+	// For loops that shorten to points, they may leave an 'out-and-back' path that we could not shorten due to the stacked implementation.
+	// Since all of these loops will have shortened to points once we reach a fixed point, we can just remove any artifacts and shorten again
+	bool needsMoreShortening = removeUnsolvableSegments(nIterations, maxIterations, maxRelativeLengthDecrease, initLength);
+
+	if (needsMoreShortening) {
+		shortenWhilePossible(nIterations, maxIterations, maxRelativeLengthDecrease, initLength);
+	}
 }
 
 SegmentID FlipEdgeNetwork::getNextUniquePathSegmentInd() {
@@ -1589,7 +1699,8 @@ std::vector<std::vector<SurfacePoint>> FlipEdgeNetwork::getPathPolyline(bool& wa
   for (auto& epPtr : paths) {
     FlipEdgePath& path = *epPtr;
 
-    // Build list of halfedges
+    // Build list of halfedge'
+		//
     std::vector<Halfedge> heList = path.getHalfedgeList();
 
     // Trace out the halfedge
