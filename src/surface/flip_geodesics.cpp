@@ -1032,24 +1032,23 @@ bool FlipEdgeNetwork::removeUnsolvableSegments(size_t &nIterations, size_t maxIt
 			Halfedge currHe;
 			std::tie(currHe, prevID, nextID) = epPtr->pathHeInfo[currID];
 
+			//We have to re-check this condition every time in case the path ends in a lollipop :(
 			if (nextID != INVALID_IND) {
 
 				SegmentID nextNextID;
 				Halfedge nextNextHe;
 				std::tie(nextHe, UNUSED, nextNextID) = epPtr->pathHeInfo[nextID];
 
-				if(nextID != INVALID_IND && currHe == nextHe.twin()) {
+				// If middle vertex is marked, we aren't allowed to delete this segment, even if it is erroneous
+				if(nextID != INVALID_IND && currHe == nextHe.twin() && ! isMarkedVertex[nextHe.vertex()]) {
 					needsFurtherShortening = true;
 
 
 					// == Remove walkID-nextID edge without replacing with new edges
 
 					//since we are popping a single edge and its twin, we don't have to care about turning order!
-					// I actually have no idea how the stacked representations worked and its possible that this state is harder to maintain than this
 					popOutsideSegment(currHe);
 					popOutsideSegment(nextHe);
-
-					// TODO: dont shorten if marked!!
 
 					epPtr->pathHeInfo.erase(currID);
 					epPtr->pathHeInfo.erase(nextID);
@@ -1061,7 +1060,6 @@ bool FlipEdgeNetwork::removeUnsolvableSegments(size_t &nIterations, size_t maxIt
 						std::get<1>(epPtr->pathHeInfo[nextNextID]) = prevID;
 					}
 					if(prevID != INVALID_IND && nextNextID != INVALID_IND) {
-						// i THINK the next goes here - since the tail vertex is vertex(), and then this would be the midpoint of the wedge
 						addToWedgeAngleQueue({epPtr.get(), nextNextID});
 					}
 
