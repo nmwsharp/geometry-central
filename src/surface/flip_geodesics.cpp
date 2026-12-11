@@ -946,8 +946,8 @@ void FlipEdgeNetwork::processSingleEdgeLoop(FlipPathSegment& pathSegment, Segmen
   }
 }
 
-void FlipEdgeNetwork::shortenWhilePossible(size_t &nIterations, size_t maxIterations, double maxRelativeLengthDecrease, double initLength) {
-  while (!wedgeAngleQueue.empty() && (maxIterations == INVALID_IND || nIterations < maxIterations)) {
+void FlipEdgeNetwork::shortenWhilePossible(size_t &nIterations, double &currentLength, const std::function<bool()> &exceededConstraints, bool doLengthUpdate) {
+  while (!wedgeAngleQueue.empty() && ! exceededConstraints()) {
 
     // Get the smallest angle
     double minAngle = std::get<0>(wedgeAngleQueue.top());
@@ -986,29 +986,16 @@ void FlipEdgeNetwork::shortenWhilePossible(size_t &nIterations, size_t maxIterat
     }
 
     // Quit if we pass the length threshold
-    if (maxRelativeLengthDecrease != 0) {
-      double currLength = length();
-      if (currLength < maxRelativeLengthDecrease * initLength) {
-        break;
-      }
-    }
+		if(doLengthUpdate) {
+      currentLength = length();
+		}
   }
 }
 
 //@return : if we removed any edges
-bool FlipEdgeNetwork::removeUnsolvableSegments(size_t &nIterations, size_t maxIterations, double maxRelativeLengthDecrease, double initLength) {
-	double currentLength = -1;
-	if(maxRelativeLengthDecrease != 0) {
-		currentLength = length();
-	}
-
+bool FlipEdgeNetwork::removeUnsolvableSegments(size_t &nIterations, double &currentLength, const std::function<bool()> &exceededConstraints, bool doLengthUpdate) {
 	SegmentID UNUSED;
 	SegmentID currID;
-	auto exceededConstraints = [&currentLength, &nIterations, maxRelativeLengthDecrease, maxIterations, initLength]() {
-		bool overIterations = (maxIterations != INVALID_IND && nIterations >= maxIterations);
-		bool overLength = (maxRelativeLengthDecrease != 0 && currentLength < maxRelativeLengthDecrease * initLength);
-		return overIterations || overLength;
-	};
 
 	bool needsFurtherShortening = false;
   for (auto& epPtr : paths) {
@@ -1032,7 +1019,7 @@ bool FlipEdgeNetwork::removeUnsolvableSegments(size_t &nIterations, size_t maxIt
 			Halfedge currHe;
 			std::tie(currHe, prevID, nextID) = epPtr->pathHeInfo[currID];
 
-			//We have to re-check this condition every time in case the path ends in a lollipop :(
+			//We have to re-check this condition every time in case the path ends in a gollipop :(
 			if (nextID != INVALID_IND) {
 
 				SegmentID nextNextID;
@@ -1063,7 +1050,8 @@ bool FlipEdgeNetwork::removeUnsolvableSegments(size_t &nIterations, size_t maxIt
 						addToWedgeAngleQueue({epPtr.get(), nextNextID});
 					}
 
-					if(maxRelativeLengthDecrease != 0) {
+					// TODO: don't do this if we aren't checking length?
+					if(doLengthUpdate) {
 						currentLength -= 2 * tri->edgeLengths[currHe.edge()];
 					}
 
@@ -1086,17 +1074,27 @@ void FlipEdgeNetwork::iterativeShorten(size_t maxIterations, double maxRelativeL
   if (checkLength) {
     initLength = length();
   }
+	double currentLength = initLength;
 
   size_t nIterations = 0;
 
-	shortenWhilePossible(nIterations, maxIterations, maxRelativeLengthDecrease, initLength);
+	//makes more sense to have this as a callback than seperate implementations in shortenWhilePossible and removeUnsolvableSegments
+	auto exceededConstraints = [&currentLength, &nIterations, maxRelativeLengthDecrease, maxIterations, initLength]() {
+		bool overIterations = (maxIterations != INVALID_IND && nIterations >= maxIterations);
+		bool overLength = (maxRelativeLengthDecrease != 0 && currentLength < maxRelativeLengthDecrease * initLength);
+		return overIterations || overLength;
+	};
 
-	// For loops that shorten to points, they may leave an 'out-and-back' path that we could not shorten due to the stacked implementation.
-	// Since all of these loops will have shortened to points once we reach a fixed point, we can just remove any artifacts and shorten again
-	bool needsMoreShortening = removeUnsolvableSegments(nIterations, maxIterations, maxRelativeLengthDecrease, initLength);
+	bool needsMoreShortening = true;
+	while(needsMoreShortening && ! exceededConstraints()) {
+		shortenWhilePossible(nIterations, currentLength, exceededConstraints, checkLength);
 
-	if (needsMoreShortening) {
-		shortenWhilePossible(nIterations, maxIterations, maxRelativeLengthDecrease, initLength);
+		if(exceededConstraints()) break;
+
+		// For loops that shorten to points, they may leave an 'out-and-back' path that we could not shorten due to the stacked implementation.
+		// Since all of these loops will have shortened to points once we reach a fixed point, we can just remove any artifacts and shorten again
+		needsMoreShortening = removeUnsolvableSegments(nIterations, currentLength, exceededConstraints, checkLength);
+
 	}
 }
 
