@@ -995,7 +995,6 @@ void FlipEdgeNetwork::shortenWhilePossible(size_t &nIterations, double &currentL
 //@return : if we removed any edges
 bool FlipEdgeNetwork::removeUnsolvableSegments(size_t &nIterations, double &currentLength, const std::function<bool()> &exceededConstraints, bool doLengthUpdate) {
 	SegmentID UNUSED;
-	SegmentID currID;
 
 	bool needsFurtherShortening = false;
   for (auto& epPtr : paths) {
@@ -1008,6 +1007,7 @@ bool FlipEdgeNetwork::removeUnsolvableSegments(size_t &nIterations, double &curr
 		}
 
 		SegmentID finalSegmentID = epPtr->getLastHalfedgeID();
+		SegmentID currID;
 		Halfedge nextHe;
 		std::tie(nextHe, currID, UNUSED) = epPtr->pathHeInfo[finalSegmentID];
 
@@ -1050,7 +1050,6 @@ bool FlipEdgeNetwork::removeUnsolvableSegments(size_t &nIterations, double &curr
 						addToWedgeAngleQueue({epPtr.get(), nextNextID});
 					}
 
-					// TODO: don't do this if we aren't checking length?
 					if(doLengthUpdate) {
 						currentLength -= 2 * tri->edgeLengths[currHe.edge()];
 					}
