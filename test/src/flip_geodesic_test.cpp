@@ -2,7 +2,9 @@
 #include "geometrycentral/surface/manifold_surface_mesh.h"
 #include "geometrycentral/surface/surface_mesh_factories.h"
 #include "geometrycentral/surface/vertex_position_geometry.h"
+#include "geometrycentral/surface/mesh_graph_algorithms.h"
 
+#include "geometrycentral/utilities/utilities.h"
 #include "load_test_meshes.h"
 
 #include "gtest/gtest.h"
@@ -167,4 +169,158 @@ TEST_F(FlipGeodesicSuite, PiecewiseDijkstraMultipleOverlapAtEnd) {
 
   ASSERT_EQ(network->paths.size(), 1);
   EXPECT_EQ(network->paths[0]->getHalfedgeList().size(), 1);
+}
+
+// ============================================================
+// =============== Piecewise Dijkstra Lollipop Removal
+// ============================================================
+namespace {
+std::tuple<std::unique_ptr<ManifoldSurfaceMesh>, std::unique_ptr<VertexPositionGeometry>> buildLollipopTestMesh() {
+  std::vector<Vector3> verts = {
+		{0, 1, 0},
+		{1, 0, 0},
+		{2, 1, 0},
+		{1, 2, -100}, //wont shorten over these guys
+		{1,1, 100},   //
+
+		{3, 0, 0},
+		{4, 1, 0},
+		{3, 2, -100}, //wont shorten over these guys
+		{3,1, 100},   //
+
+		{2, 2, 0},
+		{1, 3, 10},
+		{3, 3, 10},
+	};
+
+  std::vector<std::vector<size_t>> faces = {
+		{0, 1, 4},
+		{1, 2, 4},
+		{2, 3, 4},
+		{3, 0, 4},
+
+		{2, 5, 8},
+		{5, 6, 8},
+		{6, 7, 8},
+		{7, 2, 8},
+
+		{3,2,9},
+		{3,9,10},
+
+		{9,2,7},
+		{9,7,11},
+
+		{10,9,11}
+	};
+  return makeManifoldSurfaceMeshAndGeometry(faces, verts);
+}
+} // namespace
+TEST_F(FlipGeodesicSuite, SingleLollipop) {
+  std::unique_ptr<ManifoldSurfaceMesh> meshPtr;
+  std::unique_ptr<VertexPositionGeometry> geomPtr;
+  std::tie(meshPtr, geomPtr) = buildLollipopTestMesh();
+  ManifoldSurfaceMesh& mesh = *meshPtr;
+  VertexPositionGeometry& geom = *geomPtr;
+
+	// single edge overlap, then lollipop loop
+  std::vector<Vertex> path = {mesh.vertex(1), mesh.vertex(9), mesh.vertex(10), mesh.vertex(11), mesh.vertex(9), mesh.vertex(5)};
+  std::unique_ptr<FlipEdgeNetwork> network =
+      FlipEdgeNetwork::constructFromPiecewiseDijkstraPath(mesh, geom, path, false);
+
+	network->iterativeShorten();
+
+  ASSERT_EQ(network->paths.size(), 1);
+  EXPECT_EQ(network->paths[0]->getHalfedgeList().size(), 2);
+}
+
+TEST_F(FlipGeodesicSuite, LollipopsNotReducedIfMarked) {
+  std::unique_ptr<ManifoldSurfaceMesh> meshPtr;
+  std::unique_ptr<VertexPositionGeometry> geomPtr;
+  std::tie(meshPtr, geomPtr) = buildLollipopTestMesh();
+  ManifoldSurfaceMesh& mesh = *meshPtr;
+  VertexPositionGeometry& geom = *geomPtr;
+
+	// single edge overlap, then lollipop loop
+  std::vector<Vertex> path = {mesh.vertex(1), mesh.vertex(9), mesh.vertex(10), mesh.vertex(11), mesh.vertex(9), mesh.vertex(5)};
+
+  std::vector<Halfedge> halfedges;
+
+	//copied from piecewisedijkstra internals
+  for (size_t i = 0; i < path.size() - 1; i++) {
+    Vertex vA = path[i];
+    Vertex vB = path[i + 1];
+    std::vector<Halfedge> dijkstraPath = shortestEdgePath(geom, vA, vB);
+    halfedges.insert(halfedges.end(), dijkstraPath.begin(), dijkstraPath.end());
+	}
+
+	//Loop 2->9->10->11->2 will be shortened 2->9->11->9->2.  Typically, it would shorten 9->11->9 to just 9, and then shorten 2->9->2 to just 2.
+	//However, if we mark 9, only the FIRST shorten should happen, since the second one would remove a marked vertex from the path
+  VertexData<bool> extraMark(geom.mesh, false);
+	extraMark[mesh.vertex(9)] = true;
+
+  std::unique_ptr<FlipEdgeNetwork> network( new FlipEdgeNetwork(mesh, geom, {halfedges}, extraMark));
+
+	network->iterativeShorten();
+
+  ASSERT_EQ(network->paths.size(), 1);
+	//i.e. 0->1->2->1->3
+  EXPECT_EQ(network->paths[0]->getHalfedgeList().size(), 4);
+}
+
+TEST_F(FlipGeodesicSuite, LollipopRespectsNIterations) {
+  std::unique_ptr<ManifoldSurfaceMesh> meshPtr;
+  std::unique_ptr<VertexPositionGeometry> geomPtr;
+  std::tie(meshPtr, geomPtr) = buildLollipopTestMesh();
+  ManifoldSurfaceMesh& mesh = *meshPtr;
+  VertexPositionGeometry& geom = *geomPtr;
+
+	// single edge overlap, then lollipop loop
+  std::vector<Vertex> path = {mesh.vertex(1), mesh.vertex(9), mesh.vertex(10), mesh.vertex(11), mesh.vertex(9), mesh.vertex(5)};
+  std::unique_ptr<FlipEdgeNetwork> network =
+      FlipEdgeNetwork::constructFromPiecewiseDijkstraPath(mesh, geom, path, false);
+
+	network->iterativeShorten(2);
+
+  ASSERT_EQ(network->paths.size(), 1);
+	// Expect that we have only shortened the loop a the top, not the overlapped edge
+  EXPECT_EQ(network->paths[0]->getHalfedgeList().size(), 4);
+}
+
+TEST_F(FlipGeodesicSuite, LollipopContributesToNIterations) {
+  std::unique_ptr<ManifoldSurfaceMesh> meshPtr;
+  std::unique_ptr<VertexPositionGeometry> geomPtr;
+  std::tie(meshPtr, geomPtr) = buildLollipopTestMesh();
+  ManifoldSurfaceMesh& mesh = *meshPtr;
+  VertexPositionGeometry& geom = *geomPtr;
+
+  std::vector<Vertex> path = {mesh.vertex(1), mesh.vertex(9), mesh.vertex(10), mesh.vertex(11), mesh.vertex(9), mesh.vertex(5)};
+  std::unique_ptr<FlipEdgeNetwork> network =
+      FlipEdgeNetwork::constructFromPiecewiseDijkstraPath(mesh, geom, path, false);
+
+	// Im not super sure why this needs 5 steps? After 4 steps there are 3 edges, which doesn't really make sense to me
+	// TODO: construct a better test for this item
+	network->iterativeShorten(3);
+
+  ASSERT_EQ(network->paths.size(), 1);
+	//i.e. we actually shorten when given enough allotted iterations
+  EXPECT_EQ(network->paths[0]->getHalfedgeList().size(), 2);
+}
+
+TEST_F(FlipGeodesicSuite, LollipopRespectsMaxLengthDecrease) {
+  std::unique_ptr<ManifoldSurfaceMesh> meshPtr;
+  std::unique_ptr<VertexPositionGeometry> geomPtr;
+  std::tie(meshPtr, geomPtr) = buildLollipopTestMesh();
+  ManifoldSurfaceMesh& mesh = *meshPtr;
+  VertexPositionGeometry& geom = *geomPtr;
+
+	// single edge overlap, then lollipop loop
+  std::vector<Vertex> path = {mesh.vertex(1), mesh.vertex(9), mesh.vertex(10), mesh.vertex(11), mesh.vertex(9), mesh.vertex(5)};
+  std::unique_ptr<FlipEdgeNetwork> network =
+      FlipEdgeNetwork::constructFromPiecewiseDijkstraPath(mesh, geom, path, false);
+
+	network->iterativeShorten(INVALID_IND, 0.5);
+
+  ASSERT_EQ(network->paths.size(), 1);
+	// Expect that we have only shortened the loop at the top, not the overlapped edge
+  EXPECT_EQ(network->paths[0]->getHalfedgeList().size(), 4);
 }
