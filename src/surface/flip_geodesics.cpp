@@ -5,8 +5,6 @@
 
 #include "geometrycentral/utilities/utilities.h"
 #include "happly.h"
-#include <Eigen/src/Core/MathFunctions.h>
-#include <Eigen/src/Core/arch/Default/Half.h>
 
 namespace geometrycentral {
 namespace surface {
