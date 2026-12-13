@@ -547,13 +547,13 @@ void SimplePolygonMesh::stripInvalidFaceWorker(bool removeWithBadInds, bool remo
     }
 
     // Test faces with degree < 3
-    if (removeWithBadInds) {
+    if (removeLowDegree) {
       if (face.size() < 3) {
         cullFace = true;
       }
     }
 
-    // Test out-of-bounds vertex indices
+    // Test repeated vertex indices
     if (removeWithRepeatedInds) {
 
       // Generally use a simple search
