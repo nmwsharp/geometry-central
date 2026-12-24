@@ -33,28 +33,23 @@ The library includes a few optional safety checks which are performed at runtime
 
 ## Bazel
 
-geometry-central is now available as a Bazel module: https://registry.bazel.build/modules/geometry-central
-
-To use it, simply add this line to your MODULE.bazel:
-
-`bazel_dep(name = "geometry-central", version = "1.0.0")`
-
-and then specify the dependencies in your build rules. There are four public targets, which correspond to the groupings in the source code: 
- - `@geometry-central//:numerical`
- - `@geometry-central//:surface`
- - `@geometry-central//:pointcloud`
- - `@geometry-central//:utilities`
-
-For example:
+geometry-central is also available as a [Bazel](https://bazel.build/) module in the [Bazel Central Registry](https://registry.bazel.build/modules/geometry-central). Copy the `bazel_dep(...)` line for the latest version from that page into your `MODULE.bazel`, then add geometry-central to the `deps` of your target:
 
 ```python
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
 cc_binary(
     name = "main",
     srcs = ["main.cpp"],
-    data = ["fox.ply"],
-    deps = [
-        "@geometry-central//:surface",
-        "@geometry-central//:utilities",
-    ],
+    deps = ["@geometry-central"],
 )
 ```
+
+The `load()` line also requires a `bazel_dep` on [`rules_cc`](https://registry.bazel.build/modules/rules_cc).
+
+`@geometry-central` includes the whole library. To depend on only part of it, use any of these targets, which correspond to the groupings in the source code:
+
+- `@geometry-central//:numerical`
+- `@geometry-central//:surface`
+- `@geometry-central//:pointcloud`
+- `@geometry-central//:utilities`
