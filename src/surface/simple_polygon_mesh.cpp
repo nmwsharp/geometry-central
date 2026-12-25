@@ -221,7 +221,7 @@ void SimplePolygonMesh::readMeshFromObjFile(std::istream& in) {
   }
 
   // If we got uv coords, unpack them in to per-corner values
-  if (!polygonCoordInds.empty()) {
+  if (!coords.empty() && !polygonCoordInds.empty()) {
     for (std::vector<size_t>& faceCoordInd : polygonCoordInds) {
       paramCoordinates.emplace_back();
       std::vector<Vector2>& faceCoord = paramCoordinates.back();
