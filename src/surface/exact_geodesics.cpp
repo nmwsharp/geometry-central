@@ -3,6 +3,8 @@
 
 #include "geometrycentral/surface/exact_geodesics.h"
 
+#include <limits>
+
 namespace geometrycentral {
 namespace surface {
 
@@ -900,8 +902,20 @@ GeodesicAlgorithmExact::compute_propagated_parameters(double pseudo_x, double ps
   // if the new edge can be covered only after turn_over, the value is negative (-1.0)
   double L1 = compute_positive_intersection(begin, pseudo_x, pseudo_y, sin_alpha, cos_alpha);
 
-  if (L1 < 0 || L1 >= L) {
-    if (first_interval && turn_left) {
+  // Treat intersections within roundoff of the far endpoint as reaching it.
+  // A shorter interval can collapse when its coordinates are reversed.
+  const double tol = 16 * std::numeric_limits<double>::epsilon();
+  const double edgeEnd = L - tol * L;
+
+  // When the source, corner and outgoing edge are collinear, the intersection
+  // at the corner is a 0/0 limit. Continue straight through the corner even
+  // if roundoff puts the unfolded source just across the outgoing edge.
+  const double sourceX = cos_alpha * pseudo_x + sin_alpha * pseudo_y;
+  const double sourceY = -sin_alpha * pseudo_x + cos_alpha * pseudo_y;
+  const bool straight = first_interval && sourceX < 0.0 &&
+                        std::abs(sourceY) <= tol * (std::abs(pseudo_x) + std::abs(pseudo_y));
+  if (straight || L1 < 0 || L1 >= edgeEnd) {
+    if (straight || (first_interval && turn_left)) {
       p->start() = 0.0;
       p->stop() = L;
       p->d() = d + sqrt(pseudo_x * pseudo_x + pseudo_y * pseudo_y);
@@ -915,12 +929,12 @@ GeodesicAlgorithmExact::compute_propagated_parameters(double pseudo_x, double ps
 
   double L2 = compute_positive_intersection(end, pseudo_x, pseudo_y, sin_alpha, cos_alpha);
 
-  if (L2 < 0 || L2 >= L) {
+  if (L2 < 0 || L2 >= edgeEnd) {
     p->start() = L1;
     p->stop() = L;
     p->d() = d;
-    p->pseudo_x() = cos_alpha * pseudo_x + sin_alpha * pseudo_y;
-    p->pseudo_y() = -sin_alpha * pseudo_x + cos_alpha * pseudo_y;
+    p->pseudo_x() = sourceX;
+    p->pseudo_y() = sourceY;
 
     return 1;
   }
@@ -928,8 +942,8 @@ GeodesicAlgorithmExact::compute_propagated_parameters(double pseudo_x, double ps
   p->start() = L1;
   p->stop() = L2;
   p->d() = d;
-  p->pseudo_x() = cos_alpha * pseudo_x + sin_alpha * pseudo_y;
-  p->pseudo_y() = -sin_alpha * pseudo_x + cos_alpha * pseudo_y;
+  p->pseudo_x() = sourceX;
+  p->pseudo_y() = sourceY;
   assert(p->pseudo_y() <= 0.0);
 
   if (!(last_interval && turn_right)) {
